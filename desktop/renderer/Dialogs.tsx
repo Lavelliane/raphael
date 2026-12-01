@@ -1,7 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check, FolderOpen, Headphones, X } from "@phosphor-icons/react";
 import { Avatar, avatars, personas } from "./icons";
-import { message, request, type Meeting } from "./meeting";
+import {
+  meetingModes,
+  message,
+  request,
+  type Meeting,
+  type MeetingMode,
+} from "./meeting";
 
 export function Dialog({
   title,
@@ -41,6 +47,37 @@ export function Dialog({
     </dialog>
   );
 }
+export function ModePicker({
+  value,
+  onChange,
+  disabled = false,
+}: {
+  value: MeetingMode;
+  onChange: (mode: MeetingMode) => void;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  return (
+    <div className="meeting-mode">
+      <label htmlFor={id}>Meeting mode</label>
+      <select
+        id={id}
+        aria-describedby={id + "-hint"}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value as MeetingMode)}
+      >
+        {Object.entries(meetingModes).map(([id, m]) => (
+          <option value={id} key={id}>
+            {m.label}
+          </option>
+        ))}
+      </select>
+      <small id={id + "-hint"}>{meetingModes[value].hint}</small>
+    </div>
+  );
+}
+
 export function Settings({ m, close }: { m: Meeting; close: () => void }) {
   const [draft, set] = useState({ ...m.prefs }),
     [topics, setTopics] = useState(draft.topics.join("\n")),
@@ -86,6 +123,11 @@ export function Settings({ m, close }: { m: Meeting; close: () => void }) {
             placeholder="One topic per line"
           />
         </label>
+        <ModePicker
+          value={draft.mode}
+          onChange={(mode) => set({ ...draft, mode })}
+          disabled={saving}
+        />
         <div className="field-pair">
           <label>
             Personality

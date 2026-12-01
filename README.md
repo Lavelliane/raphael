@@ -114,6 +114,14 @@ If macOS asks for access, allow the app that launched Raphael under **System Set
 
 **Hands-free assistance** is checked in the listening dialog by default. Raphael considers new English or Taglish speech in context and can offer a speakable answer, a short explanation, a grounded correction, or a follow-up question. Project-specific corrections require a file and line. General technical claims can get a **Possible correction** with a checkable counterexample. The watch topics guide the model even when speakers use different wording. Raphael can stay quiet when a point is unfinished or already covered. For example, “Na-migrate na lahat ng queries” can prompt a check of the attached checkout for a remaining call site.
 
+Choose a **Meeting mode** in **Session context** or **Settings**. The selection is saved on this device and can change during a meeting. Manual actions and typed questions still ask for the specified result.
+
+| Mode | When someone says “the refactor made checkout faster” |
+| --- | --- |
+| **Insights** | Explain a useful implication or tradeoff. “Fewer queries can reduce database time. End-to-end timing also includes the server and rendering.” |
+| **Questions** | Offer one question you can ask aloud. “What was our baseline, and did we time the same cart end to end before and after?” |
+| **Balanced** (default) | Choose an insight or question for the moment. Ask for the baseline if it is missing, then explain what the measured improvement means once it is known. |
+
 The local service gathers new speech while Codex is busy and spaces automatic requests at least 15 seconds apart. The first request starts after a short settling window. Skip decisions still use the Codex allowance. Switching away from Raphael’s tab leaves the service running. To use transcription alone, clear **Hands-free assistance** before listening or turn it off in Settings. Manual controls remain available throughout a session.
 
 ### Manual controls
@@ -133,7 +141,7 @@ The example session uses scripted replies.
 - Playback audio is segmented in memory and sent to whisper.cpp on loopback. Raphael writes no audio recordings. Current speech may be discarded when you stop capture.
 - The server retains up to 180 transcript segments in memory. A new session clears them. The service keeps up to 50 automatic cards in memory. Manual cards live in the browser tab. Closing the Python process stops capture and clears the server transcript.
 - Manual answers and hands-free assistance send up to 12 recent transcript segments and your topics to Codex. Manual questions include what you typed. Hands-free requests include up to three previous automatic cards to reduce repetition. Codex can read the selected workspace and use relevant file content in the request.
-- Avatar, personality, topics, folder path, model choice, and the hands-free preference are saved in this browser’s local storage.
+- Avatar, personality, topics, folder path, model choice, meeting mode, and the hands-free preference are saved in this browser’s local storage.
 
 ## Development
 

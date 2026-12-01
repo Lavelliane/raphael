@@ -44,7 +44,27 @@ PERSONALITIES = {
 }
 
 
-def answer(action, turns, topics, folder, question, personality, model="default", fresh=(), previous=()):
+MEETING_MODES = {
+    "balanced": ("Choose between a useful insight and a focused question based on what would advance this "
+                 "discussion. Explain a clear tradeoff, or ask for an assumption or evidence when it is missing."),
+    "insights": ("Favor informative statements: give a concise explanation, implication, tradeoff, or practical "
+                 "recommendation the user can share. For an automatic insight use kind explain. Ask a question "
+                 "when missing context would make an informative answer unreliable."),
+    "questions": ("Favor one specific question the user can say aloud to clarify intent, probe a methodology, "
+                  "test an assumption, or fact-check a claim. Ask what evidence, baseline, or measurement would "
+                  "settle it. For automatic questions use kind followup. Avoid implying a claim is false without evidence."),
+}
+
+
+def meeting_mode(value):
+    if not isinstance(value, str) or value not in MEETING_MODES:
+        raise ValueError("Choose Balanced, Insights, or Questions as the meeting mode.")
+    return value
+
+
+def answer(action, turns, topics, folder, question, personality, model="default", fresh=(), previous=(),
+           *, mode="balanced"):
+    focus = MEETING_MODES[meeting_mode(mode)]
     cli = shutil.which("codex")
     if not cli:
         raise ValueError("Install Codex CLI, then run codex login with your ChatGPT account.")
@@ -58,7 +78,11 @@ def answer(action, turns, topics, folder, question, personality, model="default"
         "Match the user's English or Taglish. Label recommendations as suggestions. Do not invent "
         "source paths. For source use an exact relative path:line or empty string. Keep title under "
         "7 words, body under 45 words. Use an empty nodes array except for diagrams.\n"
-        + PERSONALITIES[personality] + "\n" + ACTIONS[action] + "\nContext:\n" + json.dumps({
+        + "Use the personality for tone and the meeting mode for the type of contribution.\n"
+        + PERSONALITIES[personality] + "\nMeeting mode: " + mode + ". " + focus
+        + "\nFollow the requested action and any explicit user question first. Use the mode where the "
+          "choice of contribution is open. Keep the same evidence standards in every mode.\n"
+        + ACTIONS[action] + "\nContext:\n" + json.dumps({
             "folder_attached": bool(folder), "topics": topics, "recent_turns": turns[-12:],
             "new_speech": fresh, "recent_cards": previous, "user_question": question}, ensure_ascii=False))
     with tempfile.TemporaryDirectory(prefix="raphael-") as tmp:

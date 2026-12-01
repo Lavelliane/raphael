@@ -1,4 +1,4 @@
-import type { Action, Card, Turn } from "./meeting";
+import type { Action, Card, MeetingMode, Turn } from "./meeting";
 
 export const exampleTurns: Turn[] = [
   {
@@ -55,4 +55,33 @@ export const examples: Record<Action, Card> = {
     title: "Try this in a live session",
     body: "This example uses scripted meeting notes. Open Live session to ask Codex about your own conversation.",
   },
+};
+
+export const exampleCards: Record<MeetingMode, Card[]> = {
+  balanced: [examples.explain, examples.answer, examples.insight],
+  insights: [
+    examples.explain,
+    examples.answer,
+    {
+      timestamp: 25,
+      kind: "explain",
+      title: "Keep rollback independent",
+      body: "A per-feature migration lets the team restore checkout without reverting unrelated changes.",
+    },
+  ],
+  questions: [
+    {
+      timestamp: 14,
+      kind: "followup",
+      title: "Check the baseline",
+      body: "Which checkout cases does the integration test cover today, and which could still change undetected?",
+    },
+    {
+      timestamp: 21,
+      kind: "followup",
+      title: "Compare the two paths",
+      body: "How will we run the same cart through both implementations and compare the totals?",
+    },
+    examples.insight,
+  ],
 };

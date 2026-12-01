@@ -29,9 +29,15 @@ function avatar(key) {
   sprites[key].forEach((row,y)=>[...row].forEach((c,x)=>{if(c==="1") cells+='<rect x="'+x+'" y="'+(y+1)+'" width="1" height="1"/>';}));
   return '<span class="avatar '+key+'"><svg viewBox="0 0 8 8" fill="currentColor" aria-hidden="true">'+cells+'</svg></span>';
 }
-const defaults={personality:"sage",avatar:"sage",topics:["codebase refactoring","architecture","software design"],folder:"",handsFree:true,model:"fast"};
+const meetingModes={
+  balanced:["Balanced","Mix insights and questions as the discussion calls for them."],
+  insights:["Insights","Favor explanations, tradeoffs, and practical implications."],
+  questions:["Questions","Ask for clarification, methods, and evidence behind claims."]
+};
+const defaults={mode:"balanced",personality:"sage",avatar:"sage",topics:["codebase refactoring","architecture","software design"],folder:"",handsFree:true,model:"fast"};
 let prefs;
 try {prefs={...defaults,...JSON.parse(localStorage.getItem("raphael.preferences")||"{}")};} catch {prefs={...defaults};}
+if (!Object.hasOwn(meetingModes,prefs.mode)) prefs.mode="balanced";
 if (!Object.hasOwn(sprites,prefs.avatar)) prefs.avatar="sage";
 if (!Object.hasOwn(personalities,prefs.personality)) prefs.personality="sage";
 function save(){localStorage.setItem("raphael.preferences",JSON.stringify(prefs));}
@@ -48,14 +54,28 @@ const samples={
   diagram:{title:"One feature at a time",body:"Repeat the migration only after checkout behavior is verified.",nodes:["Baseline test","Migrate query","Verify checkout","Repeat"]},
   ask:{title:"Example workspace",body:"Example replies are scripted. Switch to Live workspace to ask Codex a question about your own meeting or folder."}
 };
+const demoByMode={
+  balanced:[samples.answer,samples.insight],
+  insights:[samples.explain,samples.answer],
+  questions:[{title:"Check the baseline",body:"Which checkout cases does the integration test cover today?"},samples.insight]
+};
 const actions=[["answer","Answer question","terminal"],["check","Check claim","check"],["explain","Explain","explain"],["insight","Insight","insight"],["diagram","Diagram","diagram"]];
-let demo=false, live={turns:[],active:false}, liveCards=[], demoCards=[samples.answer], busy=false, seq=0;
+let demo=false, live={turns:[],active:false}, liveCards=[], demoCards=[], busy=false, seq=0;
 let dialogSubmit=null, dialogId=0, catalog={models:[],fast:""}, stateRevision=0, lastCardsKey="";
 const kindLabels={answer:"Suggested answer",correction:"Claim check",possible_correction:"Possible correction",explain:"Explanation",followup:"Follow-up"};
 const handsFreeControl='<label class="checkbox"><input type="checkbox" id="hands-free"> Hands-free assistance</label><p>Send new speech and recent context to Codex for short suggestions. Uses your plan’s Codex allowance.</p>';
 function assistantSettings(settings=prefs){
-  return {enabled:settings.handsFree,model:settings.model,topics:settings.topics,personality:settings.personality,folder:settings.folder};
+  return {mode:settings.mode,enabled:settings.handsFree,model:settings.model,topics:settings.topics,personality:settings.personality,folder:settings.folder};
 }
+function modeOptions(select,value){
+  select.replaceChildren(...Object.entries(meetingModes).map(([id,[name]])=>new Option(name,id)));
+  select.value=value;
+}
+$("session-mode").onchange=async e=>{
+  const select=e.target;select.disabled=true;
+  try{await updatePrefs({mode:select.value});}catch(err){status(err.message);select.value=prefs.mode;}
+  finally{select.disabled=false;}
+};
 function modelOptions(select,choice){
   const label=catalog.fast?"Fast · "+catalog.fast:"Fast · Codex default";
   const choices=[["fast",label],["default","Codex default"],...catalog.models.map(m=>[m.id,m.name])];
@@ -72,10 +92,15 @@ async function refreshModels(){
 function modelHint(){
   return catalog.models.length?"Fast prefers a lightweight model. Pick Codex default to use your CLI’s model and reasoning settings.":"Model discovery is unavailable. Fast will use the CLI default. Update Codex CLI to list individual models.";
 }
-async function updatePrefs(changes){
-  const next={...prefs,...changes};
-  if(live.active)await api("assistant",assistantSettings(next));
-  Object.assign(prefs,changes);save();modelOptions($("session-model"),prefs.model);render();
+let preferenceQueue=Promise.resolve();
+function updatePrefs(changes){
+  const saved=preferenceQueue.then(async()=>{
+    const next={...prefs,...changes};
+    if(live.active)await api("assistant",assistantSettings(next));
+    Object.assign(prefs,changes);save();modelOptions($("session-model"),prefs.model);render();
+  });
+  preferenceQueue=saved.catch(()=>{});
+  return saved;
 }
 $("session-model").onchange=async e=>{
   const select=e.target;select.disabled=true;
@@ -92,7 +117,7 @@ async function api(route,data={}){
 function status(msg){$("feedback").textContent=msg;}
 function timeText(n){const secs=Math.max(0,Math.floor(n));return Math.floor(secs/60).toString().padStart(2,"0")+":"+(secs%60).toString().padStart(2,"0");}
 function showCards(){
-  const box=$("cards"), cards=demo?demoCards:[...liveCards,...(live.copilot?.cards||[])].sort((a,b)=>a.timestamp-b.timestamp);
+  const box=$("cards"), cards=demo?[...demoByMode[prefs.mode],...demoCards]:[...liveCards,...(live.copilot?.cards||[])].sort((a,b)=>a.timestamp-b.timestamp);
   const key=JSON.stringify([demo,prefs.avatar,prefs.handsFree,live.active,cards.length,cards.slice(-3)]);
   if(key===lastCardsKey)return;
   lastCardsKey=key;box.replaceChildren();
@@ -126,6 +151,7 @@ function render(){
   $("transcript-meta").textContent=demo?"EXAMPLE · EN / TL":"EN / TL";
   $("meter").replaceChildren(...Array.from({length:22},(_,i)=>elem("b",!demo&&live.active&&i<Math.round(live.level*22)?"on":"")));
   $("edit-folder").disabled=$("edit-topics").disabled=demo;
+  $("session-mode").value=prefs.mode;$("mode-description").textContent=meetingModes[prefs.mode][1];
   $("session-model").disabled=demo;
   $("assistant-state").textContent=demo?"Scripted replies":live.copilot?.error&&live.active?live.copilot.error:
     live.active&&live.copilot?.busy?"Considering the conversation…":
@@ -146,11 +172,13 @@ async function viewSource(card){
 }
 $("settings").onclick=()=>{
   $("sidebar").classList.remove("open");let selected=prefs.avatar;
-  modal("Settings",'<label for="persona">Assistant personality</label><select id="persona"></select><p id="hint"></p><label>Avatar</label><div class="choice-list" id="avatar-list"></div><label for="settings-model">Codex model</label><select id="settings-model"></select><p id="model-hint"></p>'+handsFreeControl,"Save settings",async()=>{
-    await updatePrefs({personality:$("persona").value,avatar:selected,handsFree:$("hands-free").checked,model:$("settings-model").value});
+  modal("Settings",'<label for="persona">Assistant personality</label><select id="persona"></select><p id="hint"></p><label>Avatar</label><div class="choice-list" id="avatar-list"></div><label for="settings-mode">Meeting mode</label><select id="settings-mode" aria-describedby="settings-mode-hint"></select><p id="settings-mode-hint"></p><label for="settings-model">Codex model</label><select id="settings-model"></select><p id="model-hint"></p>'+handsFreeControl,"Save settings",async()=>{
+    await updatePrefs({mode:$("settings-mode").value,personality:$("persona").value,avatar:selected,handsFree:$("hands-free").checked,model:$("settings-model").value});
   });
   for(const [id,[name]] of Object.entries(personalities))$("persona").add(new Option(name,id));
   $("persona").value=prefs.personality;$("hands-free").checked=prefs.handsFree;
+  modeOptions($("settings-mode"),prefs.mode);
+  $("settings-mode").onchange=()=>$("settings-mode-hint").textContent=meetingModes[$("settings-mode").value][1];$("settings-mode").onchange();
   modelOptions($("settings-model"),prefs.model);$("model-hint").textContent=modelHint();void refreshModels();
   $("persona").onchange=()=>$("hint").textContent=personalities[$("persona").value][1];$("persona").onchange();
   const paint=()=>{$("avatar-list").replaceChildren();Object.keys(sprites).forEach(id=>{const b=elem("button");b.type="button";b.title=names[id];b.setAttribute("aria-label",names[id]);b.setAttribute("aria-pressed",String(selected===id));b.innerHTML=avatar(id);b.onclick=()=>{selected=id;paint();};$("avatar-list").append(b);});};paint();
@@ -209,7 +237,7 @@ async function ask(action,question=""){
   if(!live.turns.length&&!question){status("Start listening first, or type a question for Codex.");return;}
   const generation=seq;busy=true;lockActions(true);status("Raphael is thinking…");const folder=prefs.folder;
   try{
-    const reply=await api("answer",{action,question,turns:live.turns.slice(-12).map(t=>t.text),topics:prefs.topics,personality:prefs.personality,model:prefs.model,folder});
+    const reply=await api("answer",{action,question,turns:live.turns.slice(-12).map(t=>t.text),topics:prefs.topics,personality:prefs.personality,mode:prefs.mode,model:prefs.model,folder});
     if(seq!==generation)return;liveCards.push({...reply,folder,timestamp:Date.now()/1000});if(liveCards.length>50)liveCards.shift();status("");render();
   }catch(err){if(seq===generation)status(err.message);}finally{if(seq===generation){busy=false;lockActions(false);}}
 }
@@ -229,4 +257,4 @@ async function poll(){
   }catch(err){if(!demo)status("Lost connection to the local Raphael service.");}
   finally{setTimeout(poll,750);}
 }
-modelOptions($("session-model"),prefs.model);render();void poll();void refreshModels();
+modeOptions($("session-mode"),prefs.mode);modelOptions($("session-model"),prefs.model);render();void poll();void refreshModels();

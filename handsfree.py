@@ -5,7 +5,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from assistant import PERSONALITIES, answer
+from assistant import PERSONALITIES, answer, meeting_mode
 
 
 def preferences(data):
@@ -17,7 +17,7 @@ def preferences(data):
         raise ValueError("Unknown personality.")
     return dict(enabled=data.get("enabled") is True, folder=str(Path(folder).resolve()) if folder else "",
                 topics=[str(t)[:120] for t in data.get("topics", [])[:12]],
-                personality=personality, model=str(data.get("model", "fast"))[:120])
+                mode=meeting_mode(data.get("mode", "balanced")), personality=personality, model=str(data.get("model", "fast"))[:120])
 
 
 def words(text):
@@ -44,10 +44,13 @@ class HandsFree:
 
     def configure(self, settings, clear=False):
         with self.changed:
+            mode_only = (settings["mode"] != self.settings["mode"]
+                         and settings == {**self.settings, "mode": settings["mode"]})
             self.settings = settings
             self.version += 1
-            self.history.clear()
-            self.next_call = 0
+            if clear or not mode_only:
+                self.history.clear()
+                self.next_call = 0
             self.error = ""
             self.busy = False
             if clear:
@@ -78,7 +81,7 @@ class HandsFree:
 
     def state(self):
         with self.changed:
-            return dict(enabled=self.settings["enabled"], busy=self.busy, error=self.error,
+            return dict(enabled=self.settings["enabled"], mode=self.settings["mode"], busy=self.busy, error=self.error,
                         cards=list(self.cards))
 
     def _run(self):
@@ -97,13 +100,13 @@ class HandsFree:
                 settings = self.settings
                 fresh = [t["text"][:1400] for t in self.history if t["id"] > self.cursor]
                 context = [t["text"][:1400] for t in self.history if t["id"] <= self.cursor]
-                self.cursor = self.history[-1]["id"]
+                last_turn = self.history[-1]["id"]
                 previous = [dict(title=c["title"], body=c["body"]) for c in list(self.cards)[-3:]]
                 self.next_call = time.monotonic() + self.cooldown
                 self.busy = True
             try:
                 card = self.generate("auto", context, settings["topics"], settings["folder"], "",
-                                     settings["personality"], settings["model"], fresh, previous)
+                                     settings["personality"], settings["model"], fresh, previous, mode=settings["mode"])
                 error = ""
             except Exception as exc:
                 error = str(exc) or "Codex could not complete automatic assistance."
@@ -111,6 +114,8 @@ class HandsFree:
             with self.changed:
                 if self.version != version:
                     continue
+                # A mode switch invalidates the result above. Commit the cursor only for accepted work.
+                self.cursor = last_turn
                 self.error, self.busy = error, False
                 if error:
                     self.next_call = time.monotonic() + 60

@@ -566,6 +566,33 @@ dialog p {
   width: 13px;
   color: #888;
 }
+.meeting-mode {
+  display: grid;
+  align-items: center;
+  gap: 5px 8px;
+  font-size: 13px;
+}
+.context-box .meeting-mode {
+  padding: 7px 16px;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.context-box .meeting-mode select {
+  justify-self: end;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 3px;
+  background: var(--panel);
+  color: var(--fg);
+  font: inherit;
+}
+.meeting-mode small {
+  display: block;
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
 .context-sep {
   border-top: 1px solid #202020;
   margin: 7px 0;
@@ -886,6 +913,8 @@ dialog pre {
   }
 }
 @media (max-width: 880px) {
+  .context-box .meeting-mode { grid-template-columns: minmax(0, 1fr); }
+  .context-box .meeting-mode select { justify-self: stretch; }
   .app.with-sidebar {
     grid-template-columns: 175px minmax(0, 1fr);
   }

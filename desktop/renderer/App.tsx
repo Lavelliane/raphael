@@ -33,9 +33,10 @@ import {
   Dialog,
   FolderDialog,
   ModelOptions,
+  ModePicker,
   Settings,
 } from "./Dialogs";
-import { exampleTurns, examples } from "./example";
+import { exampleCards, exampleTurns, examples } from "./example";
 import {
   leaf,
   message,
@@ -160,7 +161,7 @@ export default function App() {
   const turns = example ? exampleTurns : m.live.turns,
     start = example ? 0 : m.live.started || 0;
   const cards = example
-    ? [examples.explain, examples.answer, examples.insight, ...extra]
+    ? [...exampleCards[m.prefs.mode], ...extra]
     : [...m.live.copilot.cards, ...m.manual];
   const folder = example ? "checkout-service" : m.prefs.folder;
   const title = example ? "Refactoring review" : "Live session";
@@ -667,6 +668,11 @@ export default function App() {
                 )}
               </div>
               <div className="context-sep" />
+              <ModePicker
+                value={m.prefs.mode}
+                onChange={(mode) => handle(m.update({ mode }))}
+                disabled={m.transition}
+              />
               <button
                 className="context-row"
                 disabled={example}

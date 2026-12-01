@@ -2,7 +2,24 @@ import { useEffect, useRef, useState } from "react";
 
 export type Action =
   "answer" | "check" | "explain" | "insight" | "diagram" | "ask";
+export const meetingModes = {
+  balanced: {
+    label: "Balanced",
+    hint: "Mix insights and questions as the discussion calls for them.",
+  },
+  insights: {
+    label: "Insights",
+    hint: "Favor explanations, tradeoffs, and practical implications.",
+  },
+  questions: {
+    label: "Questions",
+    hint: "Ask for clarification, methods, and evidence behind claims.",
+  },
+} as const;
+export type MeetingMode = keyof typeof meetingModes;
+
 export type Preferences = {
+  mode: MeetingMode;
   folder: string;
   topics: string[];
   personality: string;
@@ -51,6 +68,7 @@ export const initial: Snapshot = {
   copilot: { enabled: false, busy: false, error: "", cards: [] },
 };
 const defaults: Preferences = {
+  mode: "balanced",
   folder: "",
   topics: ["codebase refactoring", "architecture", "software design"],
   personality: "sage",
@@ -61,12 +79,14 @@ const defaults: Preferences = {
 };
 function load(): Preferences {
   try {
-    return {
+    const saved = {
       ...defaults,
       ...JSON.parse(
         localStorage.getItem("raphael.desktop.preferences") || "{}",
       ),
     };
+    if (!Object.hasOwn(meetingModes, saved.mode)) saved.mode = defaults.mode;
+    return saved;
   } catch {
     return defaults;
   }
@@ -87,6 +107,7 @@ export async function request<T>(
 }
 function config(p: Preferences) {
   return {
+    mode: p.mode,
     enabled: p.handsFree,
     folder: p.folder,
     topics: p.topics,
@@ -106,6 +127,7 @@ export function useMeeting() {
   const [connection, setConnection] = useState("");
   const [asking, setAsking] = useState(false);
   const [transition, setTransition] = useState(false);
+  const preferenceQueue = useRef(Promise.resolve());
   const revision = useRef(0),
     session = useRef(0),
     liveRef = useRef(live),
@@ -149,11 +171,15 @@ export function useMeeting() {
     setPrefs(next);
     localStorage.setItem("raphael.desktop.preferences", JSON.stringify(next));
   }
-  async function update(patch: Partial<Preferences>) {
-    const next = { ...prefsRef.current, ...patch };
-    if (liveRef.current.active)
-      publish(await request<Snapshot>("assistant", config(next)));
-    store(next);
+  function update(patch: Partial<Preferences>) {
+    const saved = preferenceQueue.current.then(async () => {
+      const next = { ...prefsRef.current, ...patch };
+      if (liveRef.current.active)
+        publish(await request<Snapshot>("assistant", config(next)));
+      store(next);
+    });
+    preferenceQueue.current = saved.catch(() => {});
+    return saved;
   }
   async function start(device: string, handsFree: boolean) {
     const next = { ...prefsRef.current, device, handsFree };

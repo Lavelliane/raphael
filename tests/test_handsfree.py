@@ -35,7 +35,7 @@ class HandsFreeTests(unittest.TestCase):
     def test_auto_considers_new_speech_without_topic_keyword_and_coalesces_while_busy(self):
         started, release = threading.Event(), threading.Event()
         calls = []
-        def respond(*args):
+        def respond(*args, mode):
             calls.append(args)
             started.set()
             release.wait(2)
@@ -56,7 +56,7 @@ class HandsFreeTests(unittest.TestCase):
 
     def test_stop_during_answer_discards_stale_card_and_opt_out_sends_nothing(self):
         started, release, finished = threading.Event(), threading.Event(), threading.Event()
-        def respond(*args):
+        def respond(*args, mode):
             started.set()
             release.wait(2)
             finished.set()
@@ -80,6 +80,51 @@ class HandsFreeTests(unittest.TestCase):
         worker.heard(dict(id=1, text="Just reading my notes."))
         until(lambda: generate.called and not worker.state()["busy"])
         self.assertEqual(worker.state()["cards"], [])
+
+    def test_switching_mode_reconsiders_unfinished_speech_and_preserves_previous_context(self):
+        started, release = threading.Event(), threading.Event()
+        calls = []
+
+        def respond(*args, mode):
+            calls.append((mode, args[1], args[-2]))
+            if len(calls) == 2:
+                started.set()
+                release.wait(2)
+            return card(body=f"Card {len(calls)} in {mode}")
+
+        worker = self.start_worker(respond)
+        worker.heard(dict(id=1, text="We are moving checkout."))
+        until(lambda: len(worker.state()["cards"]) == 1)
+        worker.heard(dict(id=2, text="It is faster now."))
+        self.assertTrue(started.wait(1))
+        worker.configure(preferences(dict(enabled=True, mode="questions")))
+        worker.heard(dict(id=3, text="We timed a single cart."))
+        release.set()
+        until(lambda: len(worker.state()["cards"]) == 2)
+        self.assertEqual(calls[-1], ("questions", ["We are moving checkout."],
+                                     ["It is faster now.", "We timed a single cart."]))
+        self.assertEqual([c["body"] for c in worker.state()["cards"]],
+                         ["Card 1 in balanced", "Card 3 in questions"])
+
+    def test_modes_reach_codex_prompt_without_replacing_manual_action(self):
+        prompts = []
+        def fake(args, **kwargs):
+            if "status" in args:
+                return CompletedProcess(args, 0, "ChatGPT", "")
+            prompts.append(kwargs["input"])
+            Path(args[args.index("--output-last-message") + 1]).write_text(json.dumps(card()))
+            return CompletedProcess(args, 0)
+
+        with patch("assistant.shutil.which", return_value="codex"), patch("assistant.subprocess.run", side_effect=fake):
+            for mode, focus in [("balanced", "Choose between"), ("insights", "informative statements"),
+                                ("questions", "probe a methodology")]:
+                answer("auto", [], [], "", "", "sage", fresh=["Checkout is faster now."], mode=mode)
+                self.assertIn(f"Meeting mode: {mode}.", prompts[-1])
+                self.assertIn(focus, prompts[-1])
+            answer("diagram", [], [], "", "", "sage", mode="questions")
+            self.assertIn("Follow the requested action", prompts[-1])
+            self.assertIn("nodes array in traversal order", prompts[-1])
+        self.assertEqual(preferences({})["mode"], "balanced")
 
     def test_auto_correction_requires_a_real_source_line(self):
         with tempfile.TemporaryDirectory() as folder:

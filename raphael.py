@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from whisper_service import DEFAULT_MODEL, FAST_MODEL, WhisperService, setup_mac_whisper
 
-from assistant import ACTIONS, PERSONALITIES, answer
+from assistant import ACTIONS, PERSONALITIES, answer, meeting_mode
 from audio import Listener, outputs
 from codex_models import catalog
 from handsfree import HandsFree, preferences
@@ -181,6 +181,7 @@ def make_server(port, whisper_port, whisper_model=DEFAULT_MODEL, *, desktop=Fals
                     personality = data.get("personality", "sage")
                     if action not in ACTIONS or action == "auto" or personality not in PERSONALITIES:
                         raise ValueError("Unknown action or personality.")
+                    mode = meeting_mode(data.get("mode", "balanced"))
                     folder = data.get("folder", "")
                     if folder and not Path(folder).is_dir():
                         raise ValueError("The selected folder is unavailable.")
@@ -190,7 +191,7 @@ def make_server(port, whisper_port, whisper_model=DEFAULT_MODEL, *, desktop=Fals
                         result = answer(action, [str(x)[:1400] for x in data.get("turns", [])][-12:],
                                         data.get("topics", [])[:12], folder,
                                         str(data.get("question", ""))[:2000], personality,
-                                        str(data.get("model", "default"))[:120])
+                                        str(data.get("model", "default"))[:120], mode=mode)
                     finally:
                         answering.release()
                     return self.send(200, result)
